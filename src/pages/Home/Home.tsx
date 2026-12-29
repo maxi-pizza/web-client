@@ -187,7 +187,7 @@ const Home = observer(() => {
   return (
     <LoadingSpinner isLoading={isProductsLoading}>
       <div>
-        <div ref={bannerContainerRef}>
+        <div ref={bannerContainerRef} css={bannerWrapper}>
           <Banner />
         </div>
         <div css={container}>
@@ -256,10 +256,23 @@ const Home = observer(() => {
   );
 });
 
+const bannerWrapper = theme => css`
+  &:empty {
+    height: 92px;
+  }
+
+  &:not(:empty) + div {
+    margin-top: -40px;
+
+    @media (min-width: ${theme.media.laptop}) {
+      margin-top: -80px;
+    }
+  }
+`;
+
 const container = theme => css`
   background-color: ${theme.colors.background};
-  margin-top: 50px;
-  border: 1px solid #eeeef5;
+
   margin-bottom: -80px;
   position: relative;
   z-index: 2;

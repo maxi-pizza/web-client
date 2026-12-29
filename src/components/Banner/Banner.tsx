@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useState} from 'react';
+import {useCallback, useEffect, useState} from 'react';
 import {css} from '@emotion/react';
 import ArrowSvg from 'src/assets/icons/arrow-left.svg?react';
 
@@ -10,12 +10,13 @@ import {rootRoute} from 'src/routes.ts';
 import {useNavigate} from 'react-router-dom';
 import {useQuery} from '@tanstack/react-query';
 import {bannersQuery} from 'src/queries/banners.query.ts';
-import {publicStorage} from 'src/utils/publicStorage.ts';
+import {useIsMobile} from 'src/hooks/useMedia.ts';
+import type {Banner as BannerData} from 'src/types.ts';
 
 const variants = {
   enter: (direction: number) => {
     return {
-      x: direction > 0 ? 1000 : -1000,
+      x: direction > 0 ? '100%' : '-100%',
       opacity: 0,
     };
   },
@@ -27,7 +28,7 @@ const variants = {
   exit: (direction: number) => {
     return {
       zIndex: 0,
-      x: direction < 0 ? 1000 : -1000,
+      x: direction < 0 ? '100%' : '-100%',
       opacity: 0,
     };
   },
@@ -37,64 +38,56 @@ const swipeConfidenceThreshold = 1000;
 const swipePower = (offset: number, velocity: number) => {
   return Math.abs(offset) * velocity;
 };
+const bannerUrl = ({urls}: BannerData, isMobile: boolean) =>
+  isMobile && urls.mobile ? urls.mobile : urls.desktop;
+
 const Banner = () => {
-  const preloadImage = src => {
-    const img = new Image();
-    img.src = src;
-  };
-
+  const isMobile = useIsMobile();
   const {data} = useQuery(bannersQuery);
-
-  const images = (data || []).map(banner => publicStorage(banner.image));
+  const count = data?.length ?? 0;
 
   useEffect(() => {
-    images.forEach(preloadImage);
-  }, [images]);
+    data?.forEach(banner => {
+      new Image().src = bannerUrl(banner, isMobile);
+    });
+  }, [data, isMobile]);
 
   const [[page, direction], setPage] = useState([0, 0]);
   const navigate = useNavigate();
 
-  const imageIndex = wrap(0, images.length, page);
-
-  const paginate = useCallback(
-    (newDirection: number) => {
-      setPage([page + newDirection, newDirection]);
-    },
-    [page, setPage],
-  );
+  const paginate = useCallback((step: number) => {
+    setPage(([current]) => [current + step, step]);
+  }, []);
   const handleBannerStartInView = (inView: boolean) => {
     if (inView) {
       navigate(rootRoute);
     }
   };
 
-  const slideToNextItem = useCallback(() => {
-    paginate(1);
-  }, [paginate]);
-
   useEffect(() => {
-    const timer = setInterval(() => {
-      slideToNextItem();
-    }, 5000);
-    return () => {
-      window.clearInterval(timer);
-    };
-  }, [slideToNextItem]);
+    if (count < 2) return;
+    const timer = window.setTimeout(() => paginate(1), 5000);
+    return () => window.clearTimeout(timer);
+  }, [count, page, paginate]);
 
-  if (images.length < 1) {
-    return null;
-  }
+  if (!data?.length) return null;
+  const imageIndex = wrap(0, count, page);
+  const banner = data[imageIndex];
 
   return (
     <div css={root}>
       <InView threshold={1} onChange={handleBannerStartInView}>
         <div />
       </InView>
-      <div css={bannerContainer}>
+      <div
+        css={bannerContainer}
+        data-portrait={isMobile && !!banner.urls.mobile}
+      >
         <AnimatePresence initial={false} custom={direction}>
           <motion.img
             key={page}
-            src={images[imageIndex]}
+            src={bannerUrl(banner, isMobile)}
+            alt={banner.name}
             custom={direction}
             variants={variants}
             initial={'enter'}
@@ -103,7 +96,7 @@ const Banner = () => {
             transition={{
               opacity: {duration: 0.2},
             }}
-            drag="x"
+            drag={count > 1 ? 'x' : false}
             dragConstraints={{left: 0, right: 0}}
             dragElastic={1}
             onDragEnd={(_, {offset, velocity}) => {
@@ -117,164 +110,138 @@ const Banner = () => {
           />
         </AnimatePresence>
 
-        <div css={pageControlWrapper({slidesCount: images.length})}>
-          {images.map((_, i) => (
-            <div css={activeIndicator({isActive: i === imageIndex})} key={i}>
-              <div
-                css={pageIndicator({isActive: i === imageIndex})}
-                onClick={() => paginate(i - imageIndex)}
-              />
+        {count > 1 && (
+          <>
+            <div css={pageControls}>
+              {data.map(({id}, i) => (
+                <button
+                  type="button"
+                  key={id}
+                  aria-label={`Банер ${i + 1}`}
+                  aria-current={i === imageIndex}
+                  onClick={() => paginate(i - imageIndex)}
+                />
+              ))}
             </div>
-          ))}
-        </div>
-        <button css={leftArrowBtn} onClick={() => paginate(-1)}>
-          <ArrowSvg />
-        </button>
-        <button css={rightArrowBtn} onClick={() => paginate(1)}>
-          <ArrowSvg />
-        </button>
+            <button
+              type="button"
+              aria-label="Попередній банер"
+              css={arrow}
+              onClick={() => paginate(-1)}>
+              <ArrowSvg />
+            </button>
+            <button
+              type="button"
+              aria-label="Наступний банер"
+              css={arrow}
+              onClick={() => paginate(1)}>
+              <ArrowSvg />
+            </button>
+          </>
+        )}
       </div>
     </div>
   );
 };
 
 const root = theme => css`
-  width: 90%;
-  margin-left: auto;
-  margin-right: auto;
-  padding-top: 130px;
-
-  @media (min-width: ${theme.media.pc}) {
-    width: 1661px;
+  /* Layout offsets the page by 92px, but the mobile header is 80px tall. */
+  padding-top: 12px;
+  @media (min-width: ${theme.media.laptop}) {
+    padding-top: 0;
   }
 `;
 
-const bannerContainer = theme => css`
-  z-index: 1;
+const bannerContainer = css`
   position: relative;
+  overflow: hidden;
+  aspect-ratio: 12 / 5;
 
-  padding-top: calc(73 / 130 * 100%);
-  border-radius: 40px;
-
-  overflow-x: hidden;
-
-  @media (min-width: ${theme.media.tablet}) {
-    border-radius: 40px;
-  }
-
-  @media (min-width: ${theme.media.laptop}) {
-    border-radius: 80px;
+  &[data-portrait='true'] {
+    aspect-ratio: 375 / 778;
   }
 
   img {
     position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
-    top: 0;
-    left: 0;
     user-select: none;
   }
 `;
 
-const pageControlWrapper =
-  ({slidesCount}) =>
-  theme => css`
-    position: absolute;
-    bottom: 0;
-    opacity: 0.5;
-    :hover {
-      opacity: 1;
-    }
-    margin-bottom: 0;
-    transform: translate(-50%, -50%);
-    left: 50%;
-    height: 24px;
-    padding-right: 8px;
-    padding-left: 8px;
-    width: ${slidesCount * 25}px;
-    border-radius: 100px;
-    background-color: ${theme.colors.background};
-    display: flex;
-    align-items: center;
-    justify-content: space-evenly;
-    z-index: 2;
-  `;
-
-const pageIndicator =
-  ({isActive}: {isActive: boolean}) =>
-  theme => css`
-    height: 8px;
-    width: 8px;
-    border-radius: 50%;
-    margin: 1px;
-    background-color: ${theme.colors.pageIndicator};
-    cursor: pointer;
-    ${isActive ? {backgroundColor: theme.colors.accent} : null}
-  `;
-
-const activeIndicator =
-  ({isActive}: {isActive: boolean}) =>
-  theme => css`
-  ${
-    isActive &&
-    `background-color: transparent;
-     border: 1px solid ${theme.colors.accent};
-     border-radius: 50%;`
-  }
-}
-    
-  `;
-
-const leftArrowBtn = theme => css`
-  display: none;
+const pageControls = theme => css`
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 56px;
+  display: flex;
+  padding: 0 10px;
+  border-radius: 100px;
+  background: ${theme.colors.background};
 
   @media (min-width: ${theme.media.laptop}) {
-    background-color: ${theme.colors.background};
-    width: 53px;
-    height: 53px;
-    border: none;
-    color: black;
-    border-radius: 8px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    position: absolute;
-    top: 50%;
-    left: 132px;
+    bottom: 96px;
+  }
+
+  button {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    background: transparent;
     cursor: pointer;
-    z-index: 2;
-    :hover {
-      svg {
-        color: ${theme.colors.accent};
-      }
+
+    &::before {
+      content: '';
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: ${theme.colors.pageIndicator};
+    }
+
+    &[aria-current='true']::before {
+      background: ${theme.colors.accent};
+      outline: 1px solid ${theme.colors.accent};
+      outline-offset: 1px;
     }
   }
 `;
 
-const rightArrowBtn = theme => css`
+const arrow = theme => css`
   display: none;
-
   @media (min-width: ${theme.media.laptop}) {
-    background-color: ${theme.colors.background};
+    position: absolute;
+    z-index: 2;
+    top: 50.6875%;
+    transform: translateY(-50%);
+    left: 6.875%;
+    display: grid;
+    place-items: center;
     width: 53px;
     height: 53px;
-    border: none;
-    color: black;
+    border: 0;
     border-radius: 8px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    position: absolute;
-    top: 50%;
-    right: 132px;
+    background: ${theme.colors.container};
+    color: ${theme.colors.textPrimary};
     cursor: pointer;
-    z-index: 2;
-    svg {
-      transform: rotate(180deg);
-      :hover {
-        color: ${theme.colors.accent};
+
+    &:last-child {
+      left: auto;
+      right: 7.03125%;
+      svg {
+        transform: rotate(180deg);
       }
+    }
+
+    &:hover,
+    &:focus-visible {
+      color: ${theme.colors.accent};
+      box-shadow: 0 0 0 5px #ffffff80;
     }
   }
 `;

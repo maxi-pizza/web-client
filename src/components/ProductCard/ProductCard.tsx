@@ -13,6 +13,10 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import Counter from './Counter';
+import {
+  dismissCartNotification,
+  showCartNotification,
+} from './cartNotification';
 import {CART_QUERY_KEY, cartQuery, setItem} from 'src/queries/cart.query.ts';
 import {
   setItemToWishlist,
@@ -39,10 +43,10 @@ const ProductCard = ({product}: {product: Product}) => {
   const {mutate: cartMutation} = useMutation({
     mutationFn: ({price, count}: {price: number; count: number}) =>
       setItem(product.id, price, count),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: [CART_QUERY_KEY],
-      }),
+    onSuccess: (_, {count}) => {
+      if (!count) dismissCartNotification(product.id);
+      return queryClient.invalidateQueries({queryKey: [CART_QUERY_KEY]});
+    },
   });
   const {mutate: wishlistMutation} = useMutation<
     unknown,
@@ -62,7 +66,13 @@ const ProductCard = ({product}: {product: Product}) => {
   const count = cartData?.count || 0;
   const formattedPrice = parseInt(product.price);
   const addToCart = () => {
-    cartMutation({price: formattedPrice, count: count + 1});
+    cartMutation(
+      {price: formattedPrice, count: count + 1},
+      {
+        onSuccess: () =>
+          showCartNotification(product.id, product.name, formattedPrice),
+      },
+    );
   };
   const incrementCount = () => {
     cartMutation({price: formattedPrice, count: count + 1});

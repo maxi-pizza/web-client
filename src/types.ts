@@ -7,6 +7,10 @@ export type Image = {
 };
 
 export type Banner = {
+  urls: {
+    desktop: string;
+    mobile: string | null;
+  };
   id: number;
   name: string;
   slug: string;
