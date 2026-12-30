@@ -11,43 +11,27 @@ import {productsQuery} from 'src/queries/products.query.ts';
 import {observer} from 'mobx-react-lite';
 import {useParams, useSearchParams} from 'react-router-dom';
 import {fuzzySearch} from 'src/utils/fuzzySearch.ts';
-import {debounce} from 'src/utils/debounce.ts';
 import {
   useWindowVirtualizer,
   VirtualItem,
   Virtualizer,
 } from '@tanstack/react-virtual';
-import {useIsLaptop, useIsMobile, useIsTablet} from 'src/hooks/useMedia.ts';
+import {useResponsiveLayout} from 'src/hooks/useMedia.ts';
 import LoadingSpinner from 'src/components/LoadingSpinner/LoadingSpinner.tsx';
-import {router} from 'src/router.tsx';
-import {categoryRoute, rootRoute} from 'src/routes.ts';
 import {Category, Product} from 'src/types.ts';
 import {ProductsByCategory} from 'src/pages/Home/ProductsByCategory.tsx';
 import Banner from 'src/components/Banner/Banner.tsx';
-import {replacePathParams} from 'src/utils/replacePathParams.ts';
+import {useCategoryScrollSync} from './useCategoryScrollSync';
 import {bannersQuery} from 'src/queries/banners.query.ts';
 
-const PC_COLUMNS = 3;
-const TABLET_COLUMNS = 2;
-const LAPTOP_COLUMNS = 2;
-const MOBILE_COLUMNS = 1;
-
-const PC_PRODUCT_CARD_HEIGHT = 501;
-const LAPTOP_PRODUCT_CARD_HEIGHT = 501;
-
-const TABLET_PRODUCT_CARD_HEIGHT = 401;
-const MOBILE_PRODUCT_CARD_HEIGHT = 401;
-
-const MOBILE_CATEGORY_HEADING_HEIGHT = 69;
-const TABLET_CATEGORY_HEADING_HEIGHT = 69;
-
-const PC_CATEGORY_HEADING_HEIGHT = 119;
-const LAPTOP_CATEGORY_HEADING_HEIGHT = 119;
-
-const PC_GRID_GAP = 16;
-const LAPTOP_GRID_GAP = 16;
-const TABLET_GRID_GAP = 16;
-const MOBILE_GRID_GAP = 16;
+// Fallbacks for categories that haven't been measured in this layout yet.
+const categoryLayouts = {
+  mobile: {columns: 1, cardHeight: 401, headingHeight: 69},
+  tablet: {columns: 2, cardHeight: 401, headingHeight: 69},
+  laptop: {columns: 2, cardHeight: 501, headingHeight: 119},
+  desktop: {columns: 3, cardHeight: 501, headingHeight: 119},
+};
+const GRID_GAP = 16;
 
 const STICKY_MENU_CONTAINER_HEIGHT = 65;
 
@@ -69,9 +53,7 @@ const Home = observer(() => {
   const {slug: categorySlug} = useParams() as {slug: string};
   const [searchParams, setSearchParams] = useSearchParams();
   const search = searchParams.get(SEARCH_QUERY_PARAM) || '';
-  const isMobile = useIsMobile();
-  const isTablet = useIsTablet();
-  const isLaptop = useIsLaptop();
+  const layout = useResponsiveLayout();
   const stickyMenuContainer = useRef<HTMLDivElement>(null);
 
   const categoriesThatHaveProducts: Category[] = useMemo(
@@ -81,40 +63,14 @@ const Home = observer(() => {
 
   const bannerContainerRef = useRef<HTMLDivElement | null>(null);
 
-  const estSizeForResolutions = useCallback(
-    (length: number) => {
-      if (isMobile) {
-        return (
-          MOBILE_CATEGORY_HEADING_HEIGHT +
-          getRowsAmount(length, MOBILE_COLUMNS) * MOBILE_PRODUCT_CARD_HEIGHT +
-          (getRowsAmount(length, MOBILE_COLUMNS) - 1) * MOBILE_GRID_GAP
-        );
-      }
-      if (isTablet) {
-        return (
-          TABLET_CATEGORY_HEADING_HEIGHT +
-          getRowsAmount(length, LAPTOP_COLUMNS) * TABLET_PRODUCT_CARD_HEIGHT +
-          (getRowsAmount(length, LAPTOP_COLUMNS) - 1) * TABLET_GRID_GAP
-        );
-      }
-      if (isLaptop) {
-        return (
-          LAPTOP_CATEGORY_HEADING_HEIGHT +
-          getRowsAmount(length, TABLET_COLUMNS) * LAPTOP_PRODUCT_CARD_HEIGHT +
-          (getRowsAmount(length, TABLET_COLUMNS) - 1) * LAPTOP_GRID_GAP
-        );
-      }
-      return (
-        PC_CATEGORY_HEADING_HEIGHT +
-        getRowsAmount(length, PC_COLUMNS) * PC_PRODUCT_CARD_HEIGHT +
-        (getRowsAmount(length, PC_COLUMNS) - 1) * PC_GRID_GAP
-      );
-    },
-    [isLaptop, isTablet, isMobile],
-  );
+  const {columns, cardHeight, headingHeight} = categoryLayouts[layout];
 
-  const estSize = categoriesThatHaveProducts.map(item =>
-    estSizeForResolutions(item.products.length),
+  const getCategoryKey = useCallback(
+    (index: number) => {
+      const category = categoriesThatHaveProducts[index];
+      return `${layout}-${category.id}-${category.products.length}`;
+    },
+    [categoriesThatHaveProducts, layout],
   );
 
   let scrollMargin = 0;
@@ -122,7 +78,7 @@ const Home = observer(() => {
   const hasBanners = bannerData && bannerData.length > 0;
 
   const calcScrollMargin = ({bannerHeight}: {bannerHeight: number}) => {
-    if (isMobile) {
+    if (layout === 'mobile') {
       return (
         bannerHeight +
         (hasBanners ? 0 : MOBILE_CATALOG_TOP_PADDING) -
@@ -130,7 +86,7 @@ const Home = observer(() => {
       );
     }
 
-    if (isTablet) {
+    if (layout === 'tablet') {
       return (
         bannerHeight +
         (hasBanners ? 0 : TABLET_CATALOG_TOP_PADDING) -
@@ -153,8 +109,14 @@ const Home = observer(() => {
 
   const categoryVirtualizer = useWindowVirtualizer({
     count: categoriesThatHaveProducts.length,
-    estimateSize: i => estSize[i],
-    scrollMargin: scrollMargin,
+    getItemKey: getCategoryKey,
+    estimateSize: index => {
+      const rows = Math.ceil(
+        categoriesThatHaveProducts[index].products.length / columns,
+      );
+      return headingHeight + rows * cardHeight + (rows - 1) * GRID_GAP;
+    },
+    scrollMargin,
   });
 
   const initiallyScrolled = useRef(false);
@@ -185,21 +147,6 @@ const Home = observer(() => {
     categoriesThatHaveProducts,
     categoryVirtualizer,
   ]);
-
-  const handleCategoryInView = useCallback(
-    (nextCategorySlug: string) => {
-      if (nextCategorySlug === categorySlug) {
-        return;
-      }
-
-      router.navigate(
-        replacePathParams(categoryRoute, {
-          slug: nextCategorySlug,
-        }),
-      );
-    },
-    [categorySlug],
-  );
 
   const handleChangeCategory = useCallback(
     (nextCategorySlug: string) => {
@@ -250,19 +197,12 @@ const Home = observer(() => {
     );
   }
 
-  useEffect(() => {
-    const handleScroll = debounce(() => {
-      if (window.pageYOffset === 0) {
-        router.navigate(rootRoute);
-      }
-    }, 150);
-
-    window.addEventListener('scroll', handleScroll);
-    return () => {
-      window.removeEventListener('scroll', handleScroll);
-      handleScroll.cancel();
-    };
-  }, []);
+  useCategoryScrollSync({
+    categories: categoriesThatHaveProducts,
+    categorySlug,
+    virtualizer: categoryVirtualizer,
+    enabled: !search,
+  });
 
   return (
     <LoadingSpinner isLoading={isProductsLoading}>
@@ -300,9 +240,10 @@ const Home = observer(() => {
                         item,
                         virtualizer: categoryVirtualizer,
                       })}
-                      key={item.key}>
+                      key={item.key}
+                      data-index={item.index}
+                      ref={categoryVirtualizer.measureElement}>
                       <ProductsByCategory
-                        onCategoryInView={handleCategoryInView}
                         item={categoriesThatHaveProducts[item.index]}
                       />
                     </div>
@@ -319,10 +260,6 @@ const Home = observer(() => {
     </LoadingSpinner>
   );
 });
-
-const getRowsAmount = (length: number, columns: number) => {
-  return Math.ceil(length / columns);
-};
 
 const categories = ({
   virtualizer,
@@ -341,7 +278,6 @@ const categoryItem = ({
   virtualizer: Virtualizer<Window, Element>;
 }) => css`
   position: absolute;
-  height: ${item.size}px;
   top: 0;
   left: 0;
   width: 100%;

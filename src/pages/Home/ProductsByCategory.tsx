@@ -1,61 +1,21 @@
-import {observer} from 'mobx-react-lite';
 import {Category} from 'src/types.ts';
 import Text from 'src/components/Text.tsx';
 import {css} from '@emotion/react';
-import {InView} from 'react-intersection-observer';
 import ProductCard from 'src/components/ProductCard/ProductCard.tsx';
 import React from 'react';
 
-type ProductsByCategoryProps = {
-  item: Category;
-  onCategoryInView: (slug: string) => void;
-};
-
-export const ProductsByCategory = observer(
-  ({item, onCategoryInView}: ProductsByCategoryProps) => {
-    const setInView = (inView, entry) => {
-      if (inView) {
-        onCategoryInView(entry.target.id);
-      }
-    };
-
-    if ((item.products || []).length === 0) {
-      return null;
-    }
-    return (
-      <div>
-        <div key={item.id}>
-          <div css={headingWrapper}>
-            <Text type={'h2'}>{item.name}</Text>
-          </div>
-          <div css={productsGrid} id={item.slug}>
-            {item.products?.map(product => (
-              <div key={product.id} css={productCard}>
-                <InView onChange={setInView} threshold={1}>
-                  {({ref}) => {
-                    return (
-                      <div css={categoryIndicator} ref={ref} id={item.slug} />
-                    );
-                  }}
-                </InView>
-                <ProductCard product={product} />
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    );
-  },
+export const ProductsByCategory = ({item}: {item: Category}) => (
+  <div>
+    <div css={headingWrapper}>
+      <Text type={'h2'}>{item.name}</Text>
+    </div>
+    <div css={productsGrid} id={item.slug}>
+      {item.products.map(product => (
+        <ProductCard key={product.id} product={product} />
+      ))}
+    </div>
+  </div>
 );
-
-const categoryIndicator = css`
-  position: absolute;
-  inset: 0;
-`;
-
-const productCard = css`
-  position: relative;
-`;
 
 const productsGrid = theme => css`
   display: grid;

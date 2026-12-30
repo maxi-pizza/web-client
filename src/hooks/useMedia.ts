@@ -23,3 +23,14 @@ export const useIsTablet = () =>
 export const useIsLaptop = () =>
   useMedia('(min-width: 1366px) and (max-width: 1919px)');
 export const useIsPc = () => useMedia('(min-width: 1920px)');
+
+export function useResponsiveLayout() {
+  const isMobile = useIsMobile();
+  const isTablet = useIsTablet();
+  const isLaptop = useIsLaptop();
+
+  if (isMobile) return 'mobile';
+  if (isTablet) return 'tablet';
+  if (isLaptop) return 'laptop';
+  return 'desktop';
+}
