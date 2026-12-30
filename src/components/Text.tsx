@@ -10,7 +10,9 @@ const Text = ({
   type,
   color,
   opacity = '1',
+  tag = 'span',
 }: PropsWithChildren<{
+  tag?: 'span' | 'div';
   type:
     | 'h1'
     | 'h2'
@@ -38,8 +40,9 @@ const Text = ({
     bodyText,
   };
   const textStyle = styleMap[type];
-  return (
-    <p
+
+  return tag === 'span' ? (
+    <span
       css={[
         textStyle,
         css`
@@ -48,7 +51,18 @@ const Text = ({
         `,
       ]}>
       {children}
-    </p>
+    </span>
+  ) : (
+    <div
+      css={[
+        textStyle,
+        css`
+          color: ${color};
+          opacity: ${opacity};
+        `,
+      ]}>
+      {children}
+    </div>
   );
 };
 

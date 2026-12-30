@@ -37,9 +37,12 @@ const Footer = () => {
               10:00-22:00
             </Text>
           </div>
-          {(data?.phones || []).map(phone => {
+          {(data?.phones || []).map((phone, index) => {
             return (
-              <Link to={`tel:${sanitizePhone(phone)}`} css={marginWrapper}>
+              <Link
+                key={index}
+                to={`tel:${sanitizePhone(phone)}`}
+                css={marginWrapper}>
                 <PhoneSvg css={svgStyles} color={theme.colors.accent} />
                 <Text type={'bigBody'} color={theme.colors.textWhite}>
                   {phone}

@@ -33,7 +33,7 @@ export type Category = {
   id: string;
   name: string;
   slug: string;
-  products: Product[] | null;
+  products: Product[];
 };
 
 export enum PaymentMethodEnum {

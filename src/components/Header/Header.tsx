@@ -1,4 +1,4 @@
-import React from 'react';
+import React, {Fragment} from 'react';
 import {css, useTheme} from '@emotion/react';
 import logo from 'src/assets/logo.png';
 import DistanceSvg from 'src/assets/icons/distance.svg?react';
@@ -44,14 +44,14 @@ const Header = () => {
             <PaceSvg color={theme.colors.accent} />
             <Text type={'bigBody'}>10:00-22:00</Text>
           </div>
-          {(contactsData?.phones || []).map(phone => (
-            <>
+          {(contactsData?.phones || []).map((phone, index) => (
+            <Fragment key={index}>
               <div css={verticalBar} />
               <Link to={`tel:${sanitizePhone(phone)}`} css={textNSvgWrapper}>
                 <PhoneSvg color={theme.colors.accent} />
                 <Text type={'bigBody'}>{phone}</Text>
               </Link>
-            </>
+            </Fragment>
           ))}
 
           {contactsData?.instagram_web && (

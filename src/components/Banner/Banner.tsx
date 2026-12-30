@@ -5,11 +5,6 @@ import ArrowSvg from 'src/assets/icons/arrow-left.svg?react';
 import {motion, AnimatePresence} from 'framer-motion';
 import {wrap} from 'motion';
 
-import {InView} from 'react-intersection-observer';
-import {rootRoute} from 'src/routes.ts';
-import {useNavigate} from 'react-router-dom';
-import {useQuery} from '@tanstack/react-query';
-import {bannersQuery} from 'src/queries/banners.query.ts';
 import {useIsMobile} from 'src/hooks/useMedia.ts';
 import type {Banner as BannerData} from 'src/types.ts';
 
@@ -41,28 +36,22 @@ const swipePower = (offset: number, velocity: number) => {
 const bannerUrl = ({urls}: BannerData, isMobile: boolean) =>
   isMobile && urls.mobile ? urls.mobile : urls.desktop;
 
-const Banner = () => {
+const Banner = ({banners}: {banners: BannerData[]}) => {
   const isMobile = useIsMobile();
-  const {data} = useQuery(bannersQuery);
-  const count = data?.length ?? 0;
+
+  const count = banners.length;
 
   useEffect(() => {
-    data?.forEach(banner => {
+    banners.forEach(banner => {
       new Image().src = bannerUrl(banner, isMobile);
     });
-  }, [data, isMobile]);
+  }, [banners, isMobile]);
 
   const [[page, direction], setPage] = useState([0, 0]);
-  const navigate = useNavigate();
 
   const paginate = useCallback((step: number) => {
     setPage(([current]) => [current + step, step]);
   }, []);
-  const handleBannerStartInView = (inView: boolean) => {
-    if (inView) {
-      navigate(rootRoute);
-    }
-  };
 
   useEffect(() => {
     if (count < 2) return;
@@ -70,19 +59,15 @@ const Banner = () => {
     return () => window.clearTimeout(timer);
   }, [count, page, paginate]);
 
-  if (!data?.length) return null;
+  if (!banners.length) return null;
   const imageIndex = wrap(0, count, page);
-  const banner = data[imageIndex];
+  const banner = banners[imageIndex];
 
   return (
     <div css={root}>
-      <InView threshold={1} onChange={handleBannerStartInView}>
-        <div />
-      </InView>
       <div
         css={bannerContainer}
-        data-portrait={isMobile && !!banner.urls.mobile}
-      >
+        data-portrait={isMobile && !!banner.urls.mobile}>
         <AnimatePresence initial={false} custom={direction}>
           <motion.img
             key={page}
@@ -113,7 +98,7 @@ const Banner = () => {
         {count > 1 && (
           <>
             <div css={pageControls}>
-              {data.map(({id}, i) => (
+              {banners.map(({id}, i) => (
                 <button
                   type="button"
                   key={id}

@@ -109,12 +109,12 @@ const ProductCard = ({product}: {product: Product}) => {
         )}
       </div>
       <div css={wrapper}>
-        <div css={css``}>
+        <div>
           <Text type={'h4'}>{product.name}</Text>
         </div>
 
         <div css={textWrapper}>
-          <Text type={'caption'}>
+          <Text tag={'div'} type={'caption'}>
             <ShowMore more={''} lines={3}>
               Склад: {product.description || ''}
             </ShowMore>

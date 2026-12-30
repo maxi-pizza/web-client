@@ -1,4 +1,4 @@
-import React from 'react';
+import React, {Fragment} from 'react';
 import Modal from 'src/components/Modal/Modal.tsx';
 import modalsStore from 'src/stores/modalsStore.ts';
 import {observer} from 'mobx-react-lite';
@@ -16,60 +16,62 @@ import {useQuery} from '@tanstack/react-query';
 import {contactsQuery} from 'src/queries/contacts.query.ts';
 import {sanitizePhone} from 'src/utils/utils.ts';
 
-const ContactInformationModal = observer(() => {
-  const theme = useTheme() as WhiteTheme;
-  const {data} = useQuery(contactsQuery);
-  return (
-    <Modal
-      onClose={() => modalsStore.close(ModalEnum.Contacts)}
-      isVisible={modalsStore.isOpen(ModalEnum.Contacts)}>
-      <div css={container}>
-        <div css={header}>
-          <Text type={'h3'}>Контактна інформація:</Text>
-        </div>
-        <div css={textNSvgWrapper}>
-          <DistanceSvg />
-          <Text type={'bigBody'}>ЖК Артвилль, вул. Спрейса 1, Одеса</Text>
-        </div>
-        <div css={horizontalBar} />
-        <div css={textNSvgWrapper}>
-          <PaceSvg />
-          <Text type={'bigBody'}>10:00-22:00</Text>
-        </div>
+const ContactInformationModal = observer(
+  function ObservedContactInformationModal() {
+    const theme = useTheme() as WhiteTheme;
+    const {data} = useQuery(contactsQuery);
+    return (
+      <Modal
+        onClose={() => modalsStore.close(ModalEnum.Contacts)}
+        isVisible={modalsStore.isOpen(ModalEnum.Contacts)}>
+        <div css={container}>
+          <div css={header}>
+            <Text type={'h3'}>Контактна інформація:</Text>
+          </div>
+          <div css={textNSvgWrapper}>
+            <DistanceSvg />
+            <Text type={'bigBody'}>ЖК Артвилль, вул. Спрейса 1, Одеса</Text>
+          </div>
+          <div css={horizontalBar} />
+          <div css={textNSvgWrapper}>
+            <PaceSvg />
+            <Text type={'bigBody'}>10:00-22:00</Text>
+          </div>
 
-        {(data?.phones || []).map(phone => {
-          return (
-            <>
-              <div css={horizontalBar} />
-              <Link to={`tel:${sanitizePhone(phone)}`} css={textNSvgWrapper}>
-                <PhoneSvg />
-                <Text type={'bigBody'}> {phone}</Text>
-              </Link>
-            </>
-          );
-        })}
-        <div css={horizontalBar} />
-        {data?.instagram_web && (
-          <Link
-            target={'_blank'}
-            to={data.instagram_web}
-            css={[
-              textNSvgWrapper,
-              css({
-                ':hover': {
-                  textDecoration: 'underline',
-                },
-              }),
-            ]}>
-            <InstagramSvg color={theme.colors.accent} />
+          {(data?.phones || []).map((phone, index) => {
+            return (
+              <Fragment key={index}>
+                <div css={horizontalBar} />
+                <Link to={`tel:${sanitizePhone(phone)}`} css={textNSvgWrapper}>
+                  <PhoneSvg />
+                  <Text type={'bigBody'}> {phone}</Text>
+                </Link>
+              </Fragment>
+            );
+          })}
+          <div css={horizontalBar} />
+          {data?.instagram_web && (
+            <Link
+              target={'_blank'}
+              to={data.instagram_web}
+              css={[
+                textNSvgWrapper,
+                css({
+                  ':hover': {
+                    textDecoration: 'underline',
+                  },
+                }),
+              ]}>
+              <InstagramSvg color={theme.colors.accent} />
 
-            <Text type={'bigBody'}>{data.instagram_display_text}</Text>
-          </Link>
-        )}
-      </div>
-    </Modal>
-  );
-});
+              <Text type={'bigBody'}>{data.instagram_display_text}</Text>
+            </Link>
+          )}
+        </div>
+      </Modal>
+    );
+  },
+);
 
 const header = css`
   margin-bottom: 14px;

@@ -144,9 +144,14 @@ const isClosed = ({start, end}) => {
   );
 };
 
-const main = css`
-  margin-top: -92px;
-  margin-bottom: -92px;
+const main = theme => css`
+  margin-top: -80px;
+  margin-bottom: -80px;
+
+  @media (min-width: ${theme.media.laptop}) {
+    margin-top: -92px;
+    margin-bottom: -92px;
+  }
 `;
 
 const stickyHeader = theme => css`

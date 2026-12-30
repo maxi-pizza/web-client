@@ -11,14 +11,21 @@ import {productsQuery} from 'src/queries/products.query.ts';
 import {observer} from 'mobx-react-lite';
 import {useParams, useSearchParams} from 'react-router-dom';
 import {fuzzySearch} from 'src/utils/fuzzySearch.ts';
-import {useWindowVirtualizer} from '@tanstack/react-virtual';
+import {debounce} from 'src/utils/debounce.ts';
+import {
+  useWindowVirtualizer,
+  VirtualItem,
+  Virtualizer,
+} from '@tanstack/react-virtual';
 import {useIsLaptop, useIsMobile, useIsTablet} from 'src/hooks/useMedia.ts';
 import LoadingSpinner from 'src/components/LoadingSpinner/LoadingSpinner.tsx';
 import {router} from 'src/router.tsx';
-import {categoryRoute} from 'src/routes.ts';
+import {categoryRoute, rootRoute} from 'src/routes.ts';
 import {Category, Product} from 'src/types.ts';
 import {ProductsByCategory} from 'src/pages/Home/ProductsByCategory.tsx';
 import Banner from 'src/components/Banner/Banner.tsx';
+import {replacePathParams} from 'src/utils/replacePathParams.ts';
+import {bannersQuery} from 'src/queries/banners.query.ts';
 
 const PC_COLUMNS = 3;
 const TABLET_COLUMNS = 2;
@@ -42,36 +49,37 @@ const LAPTOP_GRID_GAP = 16;
 const TABLET_GRID_GAP = 16;
 const MOBILE_GRID_GAP = 16;
 
-const CATALOG_TOP_PADDING = 80;
+const STICKY_MENU_CONTAINER_HEIGHT = 65;
+
+const SEARCH_QUERY_PARAM = 'q';
+
+const PC_CATALOG_TOP_PADDING = 80;
+const TABLET_CATALOG_TOP_PADDING = 40;
+const MOBILE_CATALOG_TOP_PADDING = 40;
+
+const SEARCH_BAR_HEIGHT = 53;
 
 const Home = observer(() => {
   const {
     data: productsData,
     isLoading: isProductsLoading,
-    isFetched,
+    isFetched: isProductsFetched,
   } = useQuery(productsQuery);
+  const {data: bannerData} = useQuery(bannersQuery);
   const {slug: categorySlug} = useParams() as {slug: string};
   const [searchParams, setSearchParams] = useSearchParams();
-  const search = searchParams.get('q') || '';
+  const search = searchParams.get(SEARCH_QUERY_PARAM) || '';
   const isMobile = useIsMobile();
   const isTablet = useIsTablet();
   const isLaptop = useIsLaptop();
   const stickyMenuContainer = useRef<HTMLDivElement>(null);
 
-  const onSearch = s => {
-    searchParams.set('q', s);
-    setSearchParams(searchParams);
-  };
-
-  const nonEmptyCategories: Category[] = useMemo(
+  const categoriesThatHaveProducts: Category[] = useMemo(
     () => (productsData || []).filter(category => !!category.products.length),
     [productsData],
   );
 
   const bannerContainerRef = useRef<HTMLDivElement | null>(null);
-  const getRowsAmount = (length: number, columns: number) => {
-    return Math.ceil(length / columns);
-  };
 
   const estSizeForResolutions = useCallback(
     (length: number) => {
@@ -105,18 +113,46 @@ const Home = observer(() => {
     [isLaptop, isTablet, isMobile],
   );
 
-  const estSize = nonEmptyCategories.map(item =>
-    item.products?.length ? estSizeForResolutions(item.products.length) : 0,
+  const estSize = categoriesThatHaveProducts.map(item =>
+    estSizeForResolutions(item.products.length),
   );
 
-  const scrollMargin =
-    bannerContainerRef?.current?.offsetHeight != null
-      ? bannerContainerRef.current.offsetHeight +
-        (isMobile ? 20 : isTablet ? 20 : CATALOG_TOP_PADDING + 150)
-      : 0;
+  let scrollMargin = 0;
+
+  const hasBanners = bannerData && bannerData.length > 0;
+
+  const calcScrollMargin = ({bannerHeight}: {bannerHeight: number}) => {
+    if (isMobile) {
+      return (
+        bannerHeight +
+        (hasBanners ? 0 : MOBILE_CATALOG_TOP_PADDING) -
+        STICKY_MENU_CONTAINER_HEIGHT
+      );
+    }
+
+    if (isTablet) {
+      return (
+        bannerHeight +
+        (hasBanners ? 0 : TABLET_CATALOG_TOP_PADDING) -
+        STICKY_MENU_CONTAINER_HEIGHT
+      );
+    }
+
+    return (
+      bannerHeight +
+      (hasBanners ? 0 : PC_CATALOG_TOP_PADDING) +
+      SEARCH_BAR_HEIGHT
+    );
+  };
+
+  if (bannerContainerRef?.current?.offsetHeight != null) {
+    scrollMargin = calcScrollMargin({
+      bannerHeight: bannerContainerRef.current.offsetHeight,
+    });
+  }
 
   const categoryVirtualizer = useWindowVirtualizer({
-    count: nonEmptyCategories.length,
+    count: categoriesThatHaveProducts.length,
     estimateSize: i => estSize[i],
     scrollMargin: scrollMargin,
   });
@@ -127,122 +163,150 @@ const Home = observer(() => {
     if (initiallyScrolled.current) {
       return;
     }
-    if (!isFetched) {
+    if (!isProductsFetched) {
       return;
     }
-    const index = nonEmptyCategories.findIndex(
+    const index = categoriesThatHaveProducts.findIndex(
       category => category.slug === categorySlug,
     );
-    if (index !== -1) {
-      categoryVirtualizer.scrollToIndex(index, {
-        align: 'start',
-      });
+
+    if (index === -1) {
+      initiallyScrolled.current = true;
+      return;
     }
+
+    categoryVirtualizer.scrollToIndex(index, {
+      align: 'start',
+    });
     initiallyScrolled.current = true;
-  }, [categorySlug, isFetched, nonEmptyCategories, categoryVirtualizer]);
+  }, [
+    categorySlug,
+    isProductsFetched,
+    categoriesThatHaveProducts,
+    categoryVirtualizer,
+  ]);
+
   const handleCategoryInView = useCallback(
     (nextCategorySlug: string) => {
-      if (nextCategorySlug !== categorySlug) {
-        router.navigate(categoryRoute.replace(':slug', nextCategorySlug));
+      if (nextCategorySlug === categorySlug) {
+        return;
       }
+
+      router.navigate(
+        replacePathParams(categoryRoute, {
+          slug: nextCategorySlug,
+        }),
+      );
     },
     [categorySlug],
   );
 
   const handleChangeCategory = useCallback(
     (nextCategorySlug: string) => {
-      if (nextCategorySlug !== categorySlug) {
-        const index = nonEmptyCategories.findIndex(
-          category => category.slug === nextCategorySlug,
-        );
-        if (index !== -1) {
-          if (search) {
-            setTimeout(() => {
-              categoryVirtualizer.scrollToIndex(index, {
-                align: 'start',
-              });
-            }, 100);
-          } else {
-            categoryVirtualizer.scrollToIndex(index, {
-              align: 'start',
-            });
-          }
-        }
+      if (nextCategorySlug === categorySlug) {
+        return;
+      }
+
+      const nextCategoryIndex = categoriesThatHaveProducts.findIndex(
+        category => category.slug === nextCategorySlug,
+      );
+
+      if (nextCategoryIndex === -1) {
+        return;
+      }
+
+      if (search) {
+        setTimeout(() => {
+          categoryVirtualizer.scrollToIndex(nextCategoryIndex, {
+            align: 'start',
+          });
+        }, 100);
+      } else {
+        categoryVirtualizer.scrollToIndex(nextCategoryIndex, {
+          align: 'start',
+        });
       }
     },
-    [categorySlug, categoryVirtualizer, nonEmptyCategories, search],
+    [categorySlug, categoryVirtualizer, categoriesThatHaveProducts, search],
   );
-  const searchedItems =
-    search.length > 2
-      ? fuzzySearch<Product>(
-          nonEmptyCategories.flatMap(c => c.products as Product[]),
-          search,
-          product => product.name,
-          {
-            maxAllowedModifications: 1,
-          },
-        )
-      : [];
+
+  const handleSearch = (s: string) => {
+    searchParams.set(SEARCH_QUERY_PARAM, s);
+    setSearchParams(searchParams);
+  };
+
+  let searchedItems: Product[] = [];
+
+  if (search.length > 2) {
+    const allProducts = categoriesThatHaveProducts.flatMap(c => c.products);
+
+    searchedItems = fuzzySearch<Product>(
+      allProducts,
+      search,
+      product => product.name,
+      {
+        maxAllowedModifications: 1,
+      },
+    );
+  }
+
+  useEffect(() => {
+    const handleScroll = debounce(() => {
+      if (window.pageYOffset === 0) {
+        router.navigate(rootRoute);
+      }
+    }, 150);
+
+    window.addEventListener('scroll', handleScroll);
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      handleScroll.cancel();
+    };
+  }, []);
 
   return (
     <LoadingSpinner isLoading={isProductsLoading}>
       <div>
         <div ref={bannerContainerRef} css={bannerWrapper}>
-          <Banner />
+          {bannerData && <Banner banners={bannerData} />}
         </div>
         <div css={container}>
           <div css={menuWrapper}>
             <div ref={stickyMenuContainer} css={stickyCategories}>
               <MenuLayout onChangeCategory={handleChangeCategory} />
             </div>
+
             <div css={searchAndProductsWrapper}>
               <div css={searchWrapper}>
-                <Search onSearch={onSearch} value={search} />
+                <Search onSearch={handleSearch} value={search} />
               </div>
 
               {search.length > 2 ? (
                 <div css={searchProductsGrid}>
                   {searchedItems.map(product => (
-                    <div
-                      css={css`
-                        width: 100%;
-                      `}
-                      key={product.id}>
+                    <div css={searchedProductContainer} key={product.id}>
                       <ProductCard product={product} />
                     </div>
                   ))}
                 </div>
               ) : (
-                <div>
-                  <div
-                    css={css`
-                      height: ${categoryVirtualizer.getTotalSize()}px;
-                      position: relative;
-                    `}>
-                    {categoryVirtualizer.getVirtualItems().map(item => (
-                      <div
-                        // ref={el => {
-                        //   categoryRefs.current[searchedItems[item.index].slug] = el;
-                        // }}
-                        css={css`
-                          position: absolute;
-                          height: ${item.size}px;
-                          top: 0;
-                          left: 0;
-                          width: 100%;
-                          transform: translateY(
-                            ${item.start -
-                            categoryVirtualizer.options.scrollMargin}px
-                          );
-                        `}
-                        key={item.key}>
-                        <ProductsByCategory
-                          onCategoryInView={handleCategoryInView}
-                          item={nonEmptyCategories[item.index]}
-                        />
-                      </div>
-                    ))}
-                  </div>
+                <div
+                  css={categories({
+                    virtualizer: categoryVirtualizer,
+                  })}>
+                  {categoryVirtualizer.getVirtualItems().map(item => (
+                    <div
+                      css={categoryItem({
+                        item,
+                        virtualizer: categoryVirtualizer,
+                      })}
+                      key={item.key}>
+                      <ProductsByCategory
+                        onCategoryInView={handleCategoryInView}
+                        item={categoriesThatHaveProducts[item.index]}
+                      />
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
@@ -256,9 +320,44 @@ const Home = observer(() => {
   );
 });
 
+const getRowsAmount = (length: number, columns: number) => {
+  return Math.ceil(length / columns);
+};
+
+const categories = ({
+  virtualizer,
+}: {
+  virtualizer: Virtualizer<Window, Element>;
+}) => css`
+  height: ${virtualizer.getTotalSize()}px;
+  position: relative;
+`;
+
+const categoryItem = ({
+  item,
+  virtualizer,
+}: {
+  item: VirtualItem;
+  virtualizer: Virtualizer<Window, Element>;
+}) => css`
+  position: absolute;
+  height: ${item.size}px;
+  top: 0;
+  left: 0;
+  width: 100%;
+  transform: translateY(${item.start - virtualizer.options.scrollMargin}px);
+`;
+
+const searchedProductContainer = css`
+  width: 100%;
+`;
+
 const bannerWrapper = theme => css`
   &:empty {
-    height: 92px;
+    height: 80px;
+    @media (min-width: ${theme.media.laptop}) {
+      height: 92px;
+    }
   }
 
   &:not(:empty) + div {
